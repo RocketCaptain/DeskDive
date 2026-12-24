@@ -123,6 +123,41 @@ impl Launcher {
     }
 }
 
+/// Start the requested installed browser with exactly one validated URL argument.
+/// Dispatch is not proof that the page loaded; observation stays with the controller.
+pub(super) fn open_browser_url(target: &str) -> Result<(), DesktopError> {
+    let (exe, url) = super::win32_plan::browser_url_target(target)?;
+    let roots = ["LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"]
+        .into_iter()
+        .filter_map(env::var_os)
+        .map(PathBuf::from);
+    let path = installed_browser(exe, roots)
+        .or_else(|| app_path(exe))
+        .ok_or_else(|| DesktopError::Unavailable(format!("Requested browser {exe} is not installed")))?;
+    // The registry may point at a custom install, but never at a different executable.
+    if !path.file_name().and_then(OsStr::to_str).is_some_and(|name| name.eq_ignore_ascii_case(exe)) {
+        return Err(DesktopError::InvalidInput("Browser executable mismatch".into()));
+    }
+    browser_url_command(&path, &url)
+        .spawn()
+        .map_err(|err| DesktopError::Backend(format!("Browser navigation failed: {err}")))?;
+    Ok(())
+}
+
+fn browser_url_command(path: &Path, url: &url::Url) -> std::process::Command {
+    let mut command = std::process::Command::new(path);
+    command.arg(url.as_str()).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    command
+}
+
+#[cfg(test)]
+#[test]
+fn browser_url_is_one_literal_argument() {
+    let url = url::Url::parse("https://example.org/search?a=1&b=2").unwrap();
+    let command = browser_url_command(Path::new(r"C:\Program Files\Chrome\chrome.exe"), &url);
+    assert_eq!(command.get_args().collect::<Vec<_>>(), vec![OsStr::new(url.as_str())]);
+}
+
 async fn start_apps(powershell: &Path) -> Result<Vec<StartApp>, DesktopError> {
     const LIST: &str = r#"$ErrorActionPreference='Stop'
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)

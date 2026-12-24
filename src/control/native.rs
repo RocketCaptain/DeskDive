@@ -156,6 +156,12 @@ pub(super) async fn launch(intent: &str, target: &str) -> Result<(), ControlErro
                 other => ControlError::from(other),
             });
     }
+    if intent == "open_url_in_browser" {
+        #[cfg(target_os = "windows")]
+        return crate::desktop::win32::open_browser_url(target).map_err(ControlError::from);
+        #[cfg(not(target_os = "windows"))]
+        return Err(ControlError::InvalidRequest("Named browser navigation is supported only on Windows".into()));
+    }
     let mut command = launcher(intent, target)?;
     let status = command
         .stdin(Stdio::null())

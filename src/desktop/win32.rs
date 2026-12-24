@@ -106,6 +106,10 @@ pub async fn launch_app(target: &str) -> Result<(), DesktopError> {
         .await
 }
 
+pub fn open_browser_url(target: &str) -> Result<(), DesktopError> {
+    launcher::open_browser_url(target)
+}
+
 fn rect(raw: RECT) -> Rect {
     Rect {
         x: raw.left,

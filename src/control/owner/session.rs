@@ -666,7 +666,7 @@ impl Step {
             Update::Ready(Action::Wait(_)) => A::Wait,
             Update::Ready(Action::Inspect { .. }) => A::Inspect,
             Update::SemanticAction { intent, .. } => match intent.to_ascii_lowercase().as_str() {
-                "open_url" | "launch_app" | "launch_app_new" => A::Launch,
+                "open_url" | "open_url_in_browser" | "launch_app" | "launch_app_new" => A::Launch,
                 "focus_window" => A::Focus,
                 "clipboard_paste" => A::Text,
                 name if name == "click" || gate::destructive(name) => A::Click,

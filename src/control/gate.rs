@@ -566,7 +566,7 @@ pub(super) fn details(
             let action = match intent.to_ascii_lowercase().as_str() {
                 "clipboard_paste" | "paste" => ReviewAction::Paste { characters: None },
                 "launch_app" | "launch_app_new" | "launch" => ReviewAction::LaunchApp,
-                "open_url" => ReviewAction::OpenUrl,
+                "open_url" | "open_url_in_browser" => ReviewAction::OpenUrl,
                 "focus_window" | "focus" => ReviewAction::FocusWindow,
                 _ => ReviewAction::Click {
                     button: crate::desktop::MouseButton::Left,

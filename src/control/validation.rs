@@ -74,6 +74,13 @@ impl ControlValidation {
                         "target must be a nonblank string",
                     )?;
                 }
+                if intent.eq_ignore_ascii_case("open_url_in_browser") {
+                    #[cfg(not(target_os = "windows"))]
+                    return Err(ControlError::InvalidRequest("Named browser navigation is supported only on Windows".into()));
+                    #[cfg(target_os = "windows")]
+                    crate::desktop::win32_plan::browser_url_target(target)
+                        .map_err(|err| ControlError::InvalidRequest(err.to_string()))?;
+                }
                 require(
                     !expected_effect.trim().is_empty(),
                     "expected_effect must describe the expected change",

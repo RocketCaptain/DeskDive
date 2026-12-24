@@ -300,7 +300,7 @@ impl Work {
             Update::Ready(Action::Text(text)) => ResolvedStep::Text(text.clone()),
             Update::SemanticAction { intent, target, .. } => {
                 match intent.to_ascii_lowercase().as_str() {
-                    "open_url" => ResolvedStep::OpenUrl(target.clone()),
+                    "open_url" | "open_url_in_browser" => ResolvedStep::OpenUrl(target.clone()),
                     "launch_app" | "launch_app_new" => ResolvedStep::LaunchApp(target.clone()),
                     "focus_window" => ResolvedStep::FocusWindow(target.clone()),
                     "clipboard_paste" if target.is_empty() => ResolvedStep::Key {
@@ -702,7 +702,7 @@ impl Work {
                         };
                         (receipt, None)
                     }
-                    name @ ("open_url" | "launch_app" | "launch_app_new") => {
+                    name @ ("open_url" | "open_url_in_browser" | "launch_app" | "launch_app_new") => {
                         let win32 = cfg!(windows)
                             || self.desktop.capabilities().intervention.is_some_and(|cap| {
                                 cap.source == InterventionSource::Win32LowLevelHook

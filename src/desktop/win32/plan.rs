@@ -313,6 +313,29 @@ fn browser(name: &str) -> Option<(&'static str, &'static [&'static str])> {
     }
 }
 
+/// Decode one known browser and a literal HTTP(S) destination, never command flags.
+pub fn browser_url_target(target: &str) -> Result<(&'static str, url::Url), DesktopError> {
+    let invalid = || DesktopError::InvalidInput("Expected browser name and an HTTP(S) URL".into());
+    if target.chars().any(char::is_control) {
+        return Err(invalid());
+    }
+    let (name, raw) = target.trim().split_once(' ').ok_or_else(invalid)?;
+    let (exe, _) = browser(name).ok_or_else(invalid)?;
+    let raw = raw.trim();
+    if raw.chars().any(char::is_whitespace) {
+        return Err(invalid());
+    }
+    let url = url::Url::parse(raw).map_err(|_| invalid())?;
+    if !matches!(url.scheme(), "http" | "https")
+        || !url.has_host()
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return Err(invalid());
+    }
+    Ok((exe, url))
+}
+
 /// Standard per-user and machine installations can be absent from App Paths.
 pub fn installed_browser(name: &str, roots: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
     let (exe, folders) = browser(name)?;
@@ -634,6 +657,28 @@ mod tests {
         assert!(is_extended_key(0x5b, 0xe05b));
         assert!(!is_extended_key(0x66, 0x004d));
         assert!(!is_extended_key(0x0d, 0x001c));
+    }
+
+    #[test]
+    fn browser_navigation_keeps_an_exact_browser_and_literal_url() {
+        let (exe, url) = browser_url_target("Chrome https://example.org/search?a=one&b=two").unwrap();
+        assert_eq!(exe, "chrome.exe");
+        assert_eq!(url.as_str(), "https://example.org/search?a=one&b=two");
+        assert_eq!(
+            browser_url_target("Firefox https://example.org").unwrap().0,
+            "firefox.exe"
+        );
+        for invalid in [
+            "cmd https://example.org",
+            "Chrome --incognito https://example.org",
+            "Chrome file:///C:/test",
+            "Chrome javascript:alert(1)",
+            "Chrome https://example.org --disable-web-security",
+            "Chrome https://user:secret@example.org",
+            "Chrome https://example.org\nother",
+        ] {
+            assert!(browser_url_target(invalid).is_err(), "{invalid:?}");
+        }
     }
 
     #[test]
