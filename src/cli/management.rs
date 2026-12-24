@@ -310,7 +310,11 @@ pub async fn dispatch_provider(path: &Path, action: ProviderCommand) -> Result<V
             url.set_query(None);
             let ws = matches!(url.scheme(), "ws" | "wss");
             let start = std::time::Instant::now();
-            let outcome = diagnostics::probe(&url).await;
+            let outcome = if provider.profile().adapter == "hex-local" {
+                crate::models::speech::hex::probe().await
+            } else {
+                diagnostics::probe(&url).await
+            };
             let ms = start.elapsed().as_millis() as u64;
             let probe = match outcome {
                 Ok(()) => ProviderProbeResult {

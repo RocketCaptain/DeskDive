@@ -48,7 +48,8 @@ pub(super) struct Transcriber {
     billing: Billing,
     local: bool,
     timeout_secs: Option<u64>,
-    transport: Transport,
+    transport: Option<Transport>,
+    hex: Option<super::hex::Client>,
     model: String,
     streaming: Arc<AtomicBool>,
 }
@@ -59,23 +60,26 @@ impl Transcriber {
         key: Option<&str>,
         billing: Billing,
     ) -> Result<Self, ModelError> {
-        let endpoint = profile.endpoint_url()?;
-        let transport = Transport::new(endpoint, key, "authorization")?.with_http_headers(&billing);
-        if transport.websocket() {
-            return Err(ModelError::Config(
-                "Transcription requires an HTTP endpoint".into(),
-            ));
-        }
+        let (transport, hex, local) = if profile.adapter == "hex-local" {
+            (None, Some(super::hex::Client::new()?), true)
+        } else {
+            let endpoint = profile.endpoint_url()?;
+            let transport = Transport::new(endpoint, key, "authorization")?.with_http_headers(&billing);
+            if transport.websocket() {
+                return Err(ModelError::Config("Transcription requires an HTTP endpoint".into()));
+            }
+            let local = url::Url::parse(endpoint).ok().is_some_and(|url| super::loopback(&url));
+            (Some(transport), None, local)
+        };
         let model = profile
             .model_id()
             .ok_or_else(|| ModelError::Config("Transcription requires a model".into()))?;
         Ok(Self {
             billing,
             timeout_secs: profile.timeout_secs,
-            local: url::Url::parse(endpoint)
-                .ok()
-                .is_some_and(|url| super::loopback(&url)),
+            local,
             transport,
+            hex,
             streaming: Arc::new(AtomicBool::new(model != "whisper-1")),
             model,
         })
@@ -88,13 +92,18 @@ impl Transcriber {
         previews: Option<&Events<SpeechEvent>>,
         controlled: bool,
     ) -> Result<String, ModelError> {
+        if let Some(hex) = &self.hex {
+            if pcm.len() > MAX_SAMPLES {
+                return Err(ModelError::Protocol("Hex audio exceeds the segment limit".into()));
+            }
+            return hex.transcribe(ctx, wav(&pcm), &self.model, super::transcription_language(&self.billing).unwrap_or("en")).await;
+        }
+        let transport = self.transport.as_ref().ok_or_else(|| ModelError::Config("No speech transport".into()))?;
         let try_stream = self.streaming.load(Ordering::Relaxed);
         let language = super::transcription_language(&self.billing);
         let send = async |stream| {
             let boundary = Uuid::new_v4().simple().to_string();
-            let request = self
-                .transport
-                .post("/audio/transcriptions")
+            let request = transport.post("/audio/transcriptions")
                 .header(
                     "content-type",
                     format!("multipart/form-data; boundary={boundary}"),
@@ -597,6 +606,13 @@ fn multipart(
         .bytes(),
     );
 
+    bytes.extend(wav(pcm));
+    bytes.extend(format!("\r\n--{boundary}--\r\n").bytes());
+    bytes
+}
+
+fn wav(pcm: &[i16]) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(44 + pcm.len() * 2);
     let size = (pcm.len() * 2) as u32;
     bytes.extend(b"RIFF");
     bytes.extend((36 + size).to_le_bytes());
@@ -611,7 +627,6 @@ fn multipart(
     bytes.extend(b"data");
     bytes.extend(size.to_le_bytes());
     bytes.extend(pcm.iter().flat_map(|s| s.to_le_bytes()));
-    bytes.extend(format!("\r\n--{boundary}--\r\n").bytes());
     bytes
 }
 

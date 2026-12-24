@@ -1,6 +1,7 @@
 mod eot;
 mod keyword;
 mod openai;
+pub(crate) mod hex;
 
 pub use eot::with_eot;
 
@@ -79,7 +80,7 @@ pub(super) fn bind(
             )?
             .routed(billing, false),
         )),
-        "openai-transcription" | "openai-transcribe" | "openai-stt" => {
+        "openai-transcription" | "openai-transcribe" | "openai-stt" | "hex-local" => {
             // A public RoutePlan can change after provider validation.
             if transcription_language(&billing).is_some_and(|tag| !valid_language_tag(tag)) {
                 return Err(ModelError::Config(

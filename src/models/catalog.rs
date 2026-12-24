@@ -30,6 +30,7 @@ pub enum EnginePresetId {
     LegacyVlx,
     Dexter,
     Aggregate,
+    Hex,
     Custom,
 }
 
@@ -61,6 +62,7 @@ impl EnginePresetId {
             "vlx" | "os_then_vlx" | "systemone" => Self::LegacyVlx,
             "dexter" | "vla-msgpack" => Self::Dexter,
             "aggregate" => Self::Aggregate,
+            "hex-local" => Self::Hex,
             _ => Self::Custom,
         }
     }
@@ -86,6 +88,7 @@ impl EnginePresetId {
             Self::LegacyVlx => "vlx",
             Self::Dexter => "dexter",
             Self::Aggregate => "aggregate",
+            Self::Hex => "hex-local",
             Self::Custom => "custom",
         }
     }
@@ -93,7 +96,7 @@ impl EnginePresetId {
     pub fn is_known_local_engine(self) -> bool {
         matches!(
             self,
-            Self::Ollama
+            Self::Hex | Self::Ollama
                 | Self::Vllm
                 | Self::VllmOmni
                 | Self::Sglang
@@ -114,6 +117,7 @@ pub enum WireProtocol {
     OpenAiRealtime,
     OpenAiDecisions,
     OpenAiTranscribe,
+    HexTranscribe,
     AnthropicMessages,
     GeminiHttp,
     GeminiLive,
@@ -142,6 +146,7 @@ impl WireProtocol {
             "openai-transcribe" | "openai-transcription" | "openai-stt" | "whisper" => {
                 Some(Self::OpenAiTranscribe)
             }
+            "hex-local" => Some(Self::HexTranscribe),
             "anthropic" | "anthropic-messages" => Some(Self::AnthropicMessages),
             "gemini-http" => Some(Self::GeminiHttp),
             "gemini-live" => Some(Self::GeminiLive),
@@ -162,6 +167,7 @@ impl WireProtocol {
             Self::OpenAiRealtime => "openai-realtime",
             Self::OpenAiDecisions => "openai-decisions",
             Self::OpenAiTranscribe => "openai-transcribe",
+            Self::HexTranscribe => "hex-local",
             Self::AnthropicMessages => "anthropic-messages",
             Self::GeminiHttp => "gemini-http",
             Self::GeminiLive => "gemini-live",
@@ -181,6 +187,7 @@ impl WireProtocol {
             Self::OpenAiRealtime => "openai-realtime",
             Self::OpenAiDecisions => "openai-decisions",
             Self::OpenAiTranscribe => "openai-transcribe",
+            Self::HexTranscribe => "hex-local",
             Self::AnthropicMessages => "anthropic",
             Self::GeminiHttp => "gemini-http",
             Self::GeminiLive => "gemini-live",
@@ -445,6 +452,7 @@ impl Catalog {
             "openai-transcribe" | "openai-transcription" | "openai-stt" | "whisper" => {
                 WireProtocol::OpenAiTranscribe
             }
+            "hex-local" => WireProtocol::HexTranscribe,
             "anthropic" => WireProtocol::AnthropicMessages,
             "deepseek" | "deepseek-chat" => WireProtocol::OpenAiChat,
             "gemini" => {
@@ -493,6 +501,7 @@ impl Catalog {
         let kind = provider.kind.trim();
         match (kind, protocol) {
             ("deepseek" | "deepseek-chat", _) => Some("deepseek-chat"),
+            (_, WireProtocol::HexTranscribe) => Some("parakeet_unified_en"),
             (_, WireProtocol::GeminiLive) => Some("gemini-4-live"),
             (_, WireProtocol::DashScopeRealtime) => Some("qwen3.8-omni-flash-realtime"),
             _ => None,
@@ -546,7 +555,7 @@ impl Catalog {
                 | WireProtocol::LegacyVlx => {
                     matches!(role, CapabilityRole::Decide | CapabilityRole::Verify)
                 }
-                WireProtocol::OpenAiTranscribe => role == CapabilityRole::Speech,
+                WireProtocol::OpenAiTranscribe | WireProtocol::HexTranscribe => role == CapabilityRole::Speech,
                 WireProtocol::GeminiLive => {
                     matches!(role, CapabilityRole::Speech | CapabilityRole::Brain)
                 }
@@ -578,6 +587,7 @@ impl Catalog {
                         | "openai-transcribe"
                         | "openai-stt"
                         | "whisper"
+                        | "hex-local"
                         | "openai-compat"
                         | "openai-compatible"
                         | "sglang-omni"
@@ -760,6 +770,15 @@ pub(crate) fn resolve_endpoint(
     engine: EnginePresetId,
     protocol: WireProtocol,
 ) -> Result<Endpoint, ModelError> {
+    if protocol == WireProtocol::HexTranscribe {
+        // The actual port and bearer are discovered only by the local adapter.
+        if provider.endpoint.as_deref().is_some_and(|url| url != "http://127.0.0.1")
+            || provider.api_key_env.is_some() || provider.credential_name.is_some() || !provider.http_headers.is_empty()
+        {
+            return Err(ModelError::Config("Hex uses automatic local discovery; remove endpoint, credentials and headers".into()));
+        }
+        return Ok(Endpoint("http://127.0.0.1".into()));
+    }
     if protocol == WireProtocol::DashScopeRealtime && !engine.is_known_local_engine() {
         if let Some(ep) = &provider.endpoint {
             return Ok(Endpoint(ep.clone()));
@@ -977,7 +996,7 @@ fn capabilities_for(engine: EnginePresetId, protocol: WireProtocol) -> Capabilit
             prompt_caching: true,
             thinking_toggle: false,
         },
-        WireProtocol::OpenAiTranscribe => Capabilities {
+        WireProtocol::OpenAiTranscribe | WireProtocol::HexTranscribe => Capabilities {
             speech_input: true,
             ..Capabilities::default()
         },

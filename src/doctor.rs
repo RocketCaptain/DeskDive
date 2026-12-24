@@ -732,6 +732,11 @@ pub(crate) async fn models(
         ) {
             continue;
         }
+        if profile.adapter == "hex-local" {
+            let ready = crate::models::speech::hex::probe().await.is_ok();
+            report.check("Hex speech service", ready, "Authenticated local API v2", "Open Hex and finish model setup, or install from https://anoma.ly/hex");
+            continue;
+        }
         let Ok(url) = profile.probe_url() else {
             report.check(
                 DoctorCheckEndpoint,

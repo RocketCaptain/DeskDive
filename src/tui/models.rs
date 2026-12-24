@@ -110,7 +110,7 @@ fn users(cfg: &AppConfig, name: &str) -> Vec<Role> {
 }
 const REALTIME: &str = "openai-realtime";
 pub(super) fn kinds() -> Vec<&'static str> {
-    PROVIDER_KINDS.into_iter().chain([REALTIME]).collect()
+    PROVIDER_KINDS.into_iter().chain([REALTIME, "hex-local"]).collect()
 }
 pub(super) fn protocol(kind: &str, ui: Ui) -> String {
     let keys = [
@@ -130,6 +130,9 @@ pub(super) fn protocol(kind: &str, ui: Ui) -> String {
         K::ProtocolVlaMsgpack,
         K::ProtocolAggregate,
     ];
+    if kind == "hex-local" {
+        return "Hex (local)".into();
+    }
     if kind == REALTIME {
         return ui.text(K::ProtocolOpenAiRealtime).into();
     }
@@ -298,6 +301,13 @@ impl ProviderForm {
         if kind_of(p) != kind {
             p.kind = kind.into();
             p.protocol = (kind == "systemone").then(|| kind.into());
+            if kind == "hex-local" {
+                p.endpoint = None;
+                p.api_key_env = None;
+                p.credential_name = None;
+                p.http_headers = Default::default();
+                p.model = None;
+            }
             if kind != "qwen-omni-realtime" {
                 p.workspace_id = None;
                 p.region = None
@@ -333,16 +343,21 @@ impl ProviderForm {
             K::ModelsEndpoint,
             K::ModelsModelId,
         ];
+        if kind_of(&self.provider) == "hex-local" {
+            fields.retain(|&k| k != K::ModelsEndpoint);
+        }
         if thinking(&self.provider) {
             fields.push(K::ModelsThinking)
         }
         if kind_of(&self.provider) == "qwen-omni-realtime" {
             fields.extend([K::SetupDashscopeRegion, K::ModelsWorkspace])
         }
-        if !self.setup {
+        if !self.setup && kind_of(&self.provider) != "hex-local" {
             fields.push(TIMEOUT);
         }
-        fields.push(K::ModelsApiKey);
+        if kind_of(&self.provider) != "hex-local" {
+            fields.push(K::ModelsApiKey);
+        }
         if self.setup && !self.provider.supports_role("brain") {
             fields.push(K::ModelsBind)
         }
@@ -550,6 +565,22 @@ impl ProviderForm {
                 }
             }
             Input::Browse => {
+                if key == KeyCode::Char('i') && kind_of(&self.provider) == "hex-local" {
+                    // User explicitly requests the publisher's installation page.
+                    // No script execution, silent install, or arbitrary URL.
+                    let url = crate::models::speech::hex::DOWNLOADS;
+                    let mut command = if cfg!(target_os = "windows") {
+                        let mut c = std::process::Command::new("rundll32.exe");
+                        c.arg("url.dll,FileProtocolHandler");
+                        c
+                    } else if cfg!(target_os = "macos") {
+                        std::process::Command::new("open")
+                    } else {
+                        std::process::Command::new("xdg-open")
+                    };
+                    command.arg(url).spawn().map_err(|_| K::TuiSaveFailed)?;
+                    return Ok(Continue);
+                }
                 if key == Esc {
                     if self.changed {
                         self.input = Input::Leave(2)
@@ -628,6 +659,10 @@ impl ProviderForm {
                     K::ModelsAdd
                 }));
                 page.body.blank();
+                if kind_of(&self.provider) == "hex-local" {
+                    page.body.push("Hex uses automatic local discovery. Press i to open the official install page.");
+                    page.body.push("After installing, start Hex and finish speech model setup; test the provider before use.");
+                }
                 let timeout = timeout_label(ui);
                 for (i, k) in fields.into_iter().enumerate() {
                     if k == K::TuiSave {

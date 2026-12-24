@@ -215,6 +215,7 @@ impl ProfileConfig {
                 | "openai-transcription"
                 | "openai-transcribe"
                 | "openai-stt" => Some("https://api.openai.com/v1"),
+                "hex-local" => Some("http://127.0.0.1"),
                 "anthropic" => Some("https://api.anthropic.com/v1"),
                 "cerebras" => Some("https://api.cerebras.ai/v1"),
                 "sglang-omni" => Some("http://127.0.0.1:30000/v1"),
@@ -571,7 +572,7 @@ impl super::RoutePlan {
             let transcription = route.role == super::CapabilityRole::Speech
                 && matches!(
                     route.protocol,
-                    WireProtocol::OpenAiTranscribe | WireProtocol::OpenAiChat
+                    WireProtocol::OpenAiTranscribe | WireProtocol::HexTranscribe | WireProtocol::OpenAiChat
                 );
             let mut route = std::borrow::Cow::Borrowed(route);
             if !transcription && route.transcription_language.is_some() {
