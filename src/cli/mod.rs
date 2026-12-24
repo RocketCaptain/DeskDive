@@ -67,6 +67,11 @@ pub struct Cli {
     #[arg(long, global = true)]
     pub forget_session: bool,
 
+    /// Internal Windows console owner; only set for a daemon started by that console.
+    #[cfg(windows)]
+    #[arg(long, global = true, hide = true)]
+    pub ui_owner_pid: Option<u32>,
+
     #[command(subcommand)]
     pub command: Option<Command>,
 }

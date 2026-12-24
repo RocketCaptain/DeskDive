@@ -1002,6 +1002,10 @@ async fn process(mut cmd: Command, action: &Action) -> Result<serde_json::Value,
             cmd.arg("self-check");
         }
         Action::StartDaemon => {
+            // A daemon started by this Windows console belongs to this console.
+            // The daemon watches its process handle, including title-bar close.
+            #[cfg(windows)]
+            cmd.args(["--ui-owner-pid", &std::process::id().to_string()]);
             cmd.args(["daemon", "start"]);
         }
         Action::Probe { name, role } => {

@@ -38,6 +38,8 @@ mod doctor;
 #[cfg(target_os = "linux")]
 mod headless;
 mod interactive;
+#[cfg(windows)]
+mod console_owner;
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
@@ -427,6 +429,8 @@ fn hud_override_args(cli: &Cli) -> Vec<String> {
 
 struct LocalDaemonProcess {
     config: Option<PathBuf>,
+    #[cfg(windows)]
+    ui_owner_pid: Option<u32>,
     hud_args: Vec<String>,
     #[cfg(target_os = "linux")]
     session: Option<deskdive::session::Session>,
@@ -439,6 +443,8 @@ impl LocalDaemonProcess {
     fn from_cli(cli: &Cli, app: AppConfig, config_path: PathBuf) -> Self {
         Self {
             config: cli.config.clone(),
+            #[cfg(windows)]
+            ui_owner_pid: cli.ui_owner_pid,
             hud_args: hud_override_args(cli),
             #[cfg(target_os = "linux")]
             session: cli.session,
@@ -449,6 +455,25 @@ impl LocalDaemonProcess {
     }
 
     async fn run_until_signal(&self) -> Result<Option<ExitStatusCode>, Error> {
+        // Acquire a process handle before starting desktop control. Unlike a
+        // periodic PID lookup, this keeps referring to the same process even
+        // after Windows recycles its PID. Standalone daemons have no owner.
+        #[cfg(windows)]
+        let owner = self
+            .ui_owner_pid
+            .map(console_owner::ConsoleOwner::open)
+            .transpose()?;
+        #[cfg(windows)]
+        if let Some(owner) = &owner && owner.exited()? {
+            return Ok(None);
+        }
+        let owner_closed = async {
+            #[cfg(windows)]
+            if let Some(owner) = &owner {
+                return owner.wait().await;
+            }
+            std::future::pending::<io::Result<()>>().await
+        };
         let session = launch(
             &Command::Daemon(DaemonCommand::Run),
             self.app.clone(),
@@ -481,6 +506,14 @@ impl LocalDaemonProcess {
                 res.map_err(io::Error::other)??;
                 Ok(None)
             }
+            closed = owner_closed => {
+                // Normal daemon cancellation releases inputs and finalizes recordings.
+                // Do not terminate apps launched during the session.
+                server.cancellation_token().cancel();
+                task.await.map_err(io::Error::other)??;
+                closed?;
+                Ok(None)
+            }
             sig = shutdown => {
                 server.cancellation_token().cancel();
                 task.await.map_err(io::Error::other)??;
@@ -510,6 +543,10 @@ impl DaemonProcess for LocalDaemonProcess {
             cmd.args(["--config"]).arg(cfg);
         }
         cmd.args(&self.hud_args);
+        #[cfg(windows)]
+        if let Some(pid) = self.ui_owner_pid {
+            cmd.args(["--ui-owner-pid", &pid.to_string()]);
+        }
         #[cfg(target_os = "linux")]
         if let Some(session) = self.session {
             cmd.args(["--session", session.id()]);
