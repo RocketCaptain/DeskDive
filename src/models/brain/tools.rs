@@ -101,7 +101,7 @@ pub(in crate::models) fn declarations(motor: super::MotorMode) -> Vec<Value> {
         ),
         function(
             "click",
-            "Move the pointer to a target and click it (defaults to one left click; no separate move call needed). After clicking, inspect the updated screenshot: if the requested change is now visible (even if verification reports uncertain), finish by replying briefly with no tool calls instead of clicking again.",
+            "Move the pointer to a target and click it (defaults to one left click; no separate move call needed). Use the updated screenshot and tool result already returned after clicking; call inspect only if that evidence is absent or unclear. If the requested change is visible, finish by replying briefly with no tool calls. Do not repeat a click merely because verification is uncertain.",
             json!({"target":target,
             "button":{"type":"string","enum":["left","middle","right"]},"count":{"type":"integer","minimum":1,"maximum":u8::MAX}}),
             &["target"],
@@ -120,7 +120,7 @@ pub(in crate::models) fn declarations(motor: super::MotorMode) -> Vec<Value> {
         ),
         function(
             "key",
-            r#"Press a key chord. Supply separate key names, e.g. ["Ctrl","L"]."#,
+            r#"Press a key chord. Prefer efficient supported shortcuts for the current verified target when appropriate; respect any review and wait for its outcome. Supply separate key names, e.g. ["Ctrl","L"]."#,
             json!({"chord":{"type":"array","items":string}}),
             &["chord"],
         ),
@@ -186,7 +186,7 @@ pub(in crate::models) fn declarations(motor: super::MotorMode) -> Vec<Value> {
         ),
         function(
             "action_block",
-            "When blocks are enabled, propose 1 to 3 sequential steps. Use exactly one action per item. A review stops the sequence.",
+            "When blocks are enabled, group 1 to 3 predictable sequential steps with the same verified context rather than making separate requests. Use exactly one action per item; a review stops the sequence. Do not batch if the next target depends on an unseen screen change.",
             json!({"steps":{"type":"array","minItems":1,"maxItems":ActionBlock::MAX_STEPS,
                 "items":{"type":"object","additionalProperties":false,"properties":{
                     "move":{"type":"object","properties":{"target":target},"required":["target"]},

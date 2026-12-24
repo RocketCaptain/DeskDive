@@ -41,6 +41,11 @@ fn show(state: SessionState, cause: Option<deskdive::control::PauseCause>, local
     eprintln!("{}", I18nCatalog::new(locale).text(key));
 }
 
+// A piped command that was accepted but interrupted must not look successful.
+fn incomplete_turn(state: SessionState, pending: bool, interactive: bool) -> bool {
+    pending && !interactive && matches!(state, SessionState::Paused | SessionState::Terminated)
+}
+
 pub async fn run(
     control: &ControlHandle,
     prompt: Option<String>,
@@ -84,6 +89,9 @@ pub async fn run(
                         }
                     } else {
                         show(state, None, locale);
+                    }
+                    if incomplete_turn(state, pending, interactive) {
+                        return Err("Command paused or stopped before completion.".into());
                     }
                     if state == SessionState::Terminated {
                         break;
@@ -224,5 +232,21 @@ pub async fn attached(host: &IpcHost, prompt: Option<String>) -> Result<(), Erro
             }
         }
         show_attached(host).await?;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn piped_pending_turn_cannot_report_success_when_paused_or_stopped() {
+        for state in [SessionState::Paused, SessionState::Terminated] {
+            assert!(incomplete_turn(state, true, false));
+            assert!(!incomplete_turn(state, false, false));
+            assert!(!incomplete_turn(state, true, true));
+        }
+        for state in [SessionState::Ready, SessionState::Listening, SessionState::Running, SessionState::Reviewing] {
+            assert!(!incomplete_turn(state, true, false));
+        }
     }
 }
