@@ -1001,3 +1001,20 @@ async fn smart_turn_extends_only_below_threshold_and_falls_back_on_failure() {
         );
     }
 }
+
+#[tokio::test]
+async fn local_transcription_recovers_from_one_bad_gateway() {
+    let (stt, listener) = local_base().await;
+    let server = async {
+        let first = reply(&listener, true, "502 Bad Gateway", r#"{"error":"temporary"}"#).await;
+        let retry = reply(&listener, true, "200 OK", r#"{"text":"one"}"#).await;
+        assert_eq!(first, retry);
+    };
+    let events = stt.open(context(), stream::iter([speech_clip()]).boxed());
+    let (_, result) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(server, events.try_collect::<Vec<_>>())
+    })
+    .await
+    .unwrap();
+    assert_eq!(result.unwrap(), transcript("one"));
+}

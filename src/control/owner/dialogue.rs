@@ -1844,6 +1844,7 @@ impl Owner {
                 self.partial(String::new());
                 if let Some(Err(error)) = event {
                     tracing::warn!("Voice input stopped. {error}");
+                    self.report_error(format!("Voice input stopped. {error}"));
                 }
                 self.speech = None;
                 if self.status.state == Listening {

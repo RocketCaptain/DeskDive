@@ -29,6 +29,13 @@ const SILENCE: usize = RATE * 2 / 5;
 const PREVIEW_CHARS: usize = 512;
 const PREVIEW_INTERVAL: Duration = Duration::from_millis(100);
 
+fn transient_gateway(message: &str) -> bool {
+    let status = message
+        .split_once(" (")
+        .map_or(message, |(status, _)| status);
+    matches!(status, "HTTP 502" | "HTTP 503" | "HTTP 504")
+}
+
 fn stream_rejected(message: &str) -> bool {
     let status = message
         .split_once(" (")
@@ -103,7 +110,24 @@ impl Transcriber {
             .await
             .map_err(|e| e.error)
         };
-        let (mut records, retried_without_streaming) = match send(try_stream).await {
+        // Retry a transient local STT gateway failure once, only before any
+        // transcript is accepted. Never replay a desktop action or cloud request.
+        let first = match send(try_stream).await {
+            Err(ModelError::Transport(ref msg)) if self.local && transient_gateway(msg) => {
+                tracing::warn!("Local speech service temporarily unavailable; retrying once");
+                tokio::select! {
+                    biased;
+                    _ = ctx.cancellation_token.cancelled() => return Err(ModelError::Cancelled),
+                    _ = tokio::time::sleep(Duration::from_millis(400)) => {}
+                }
+                if Instant::now() >= ctx.deadline {
+                    return Err(ModelError::DeadlineExceeded);
+                }
+                send(try_stream).await
+            }
+            result => result,
+        };
+        let (mut records, retried_without_streaming) = match first {
             Ok(records) => (records, false),
             Err(ModelError::Transport(ref msg)) if try_stream && stream_rejected(msg) => {
                 (send(false).await?, true)
