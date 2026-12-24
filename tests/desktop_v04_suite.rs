@@ -386,6 +386,24 @@ fn launched_foreground_must_match_a_real_process_and_exact_window_id() {
 }
 
 #[test]
+fn separate_launch_never_verifies_an_existing_window_or_a_wrong_process() {
+    use win32_plan::{launch_matches_foreground, pick_launch_window_excluding};
+    let windows = [
+        win32_window("0x11", "Old picture - Paint", "mspaint.exe"),
+        win32_window("0x12", "Untitled - Paint", "notepad.exe"),
+        win32_window("0x13", "Untitled - Paint", "mspaint.exe"),
+    ];
+    let old = vec!["0x11".into()];
+    let no_new = pick_launch_window_excluding(&windows[..2], "Paint", &old).unwrap();
+    assert_eq!(no_new, FocusMatch::None);
+    let new = pick_launch_window_excluding(&windows, "Paint", &old).unwrap();
+    assert_eq!(new, FocusMatch::Unique(&windows[2]));
+    assert!(launch_matches_foreground(&new, "0x13"));
+    assert!(!launch_matches_foreground(&new, "0x11"));
+    assert!(!launch_matches_foreground(&new, "0x12"));
+}
+
+#[test]
 fn builtin_windows_app_aliases_are_exact_and_verify_real_processes() {
     use win32_plan::{pick_launch_window, resolve_start_app};
     let windows = [

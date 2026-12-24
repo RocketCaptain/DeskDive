@@ -247,7 +247,7 @@ fn tools() -> Value {
     });
     let update = json!({"type":"object","minProperties":1,"maxProperties":1,"additionalProperties":false,
         "properties":{"ready":action,"semantic_action":{"type":"object","required":["intent","target","expected_effect"],
-            "properties":{"intent":{"type":"string","description":"Use open_url, launch_app, focus_window or clipboard_paste for native operations."},"target":text,"expected_effect":text}}}});
+            "properties":{"intent":{"type":"string","description":"Use open_url, launch_app, focus_window or clipboard_paste for native operations. On Windows launch_app_new requires a newly observed window handle."},"target":text,"expected_effect":text}}}});
     let empty = json!({"type":"object","properties":{},"additionalProperties":false});
     json!([
         {"name":"desktop_observe","description":"Capture a HUD-free JPEG. Optional roi crops virtual desktop pixels before max_size scaling. Keep using full source bounds for normalized desktop_act points.","inputSchema":{

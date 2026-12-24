@@ -375,6 +375,16 @@ pub fn pick_launch_window<'a>(
     windows: &'a [FocusCandidate],
     target: &str,
 ) -> Result<FocusMatch<'a>, DesktopError> {
+    pick_launch_window_excluding(windows, target, &[])
+}
+
+/// A request for a separate window cannot be verified by a handle already
+/// visible before dispatch. Preserve the same process identity check.
+pub fn pick_launch_window_excluding<'a>(
+    windows: &'a [FocusCandidate],
+    target: &str,
+    preexisting: &[String],
+) -> Result<FocusMatch<'a>, DesktopError> {
     let exe = match app_target(target)? {
         AppTarget::Executable(path) => executable_basename(path),
         AppTarget::Name(name) => builtin_app(name).map(|(_, _, process)| process.to_owned()).or_else(|| executable_name(name)),
@@ -389,6 +399,7 @@ pub fn pick_launch_window<'a>(
                 .app
                 .as_deref()
                 .is_some_and(|app| app.eq_ignore_ascii_case(&exe))
+                && !preexisting.iter().any(|id| id.eq_ignore_ascii_case(&window.id))
         })
         .collect();
     Ok(FocusMatch::from_candidates(matches))

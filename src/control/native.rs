@@ -61,12 +61,13 @@ pub(super) async fn reconcile_foreground(
     work: &mut work::Work,
     target: &str,
     receipt: Receipt,
+    preexisting: &[String],
 ) -> Result<Evidence, ControlError> {
     // Launch reconciliation has its own short deadline, not the parent turn's
     // token. A timeout must not invalidate all subsequent fresh observations.
     let parent = work.ctx.clone();
     work.ctx.cancellation_token = parent.cancellation_token.child_token();
-    let result = reconcile_foreground_inner(work, target, receipt).await;
+    let result = reconcile_foreground_inner(work, target, receipt, preexisting).await;
     work.ctx = parent;
     if result.is_err() && !work.ctx.cancellation_token.is_cancelled()
         && Instant::now() < work.ctx.deadline
@@ -82,6 +83,7 @@ async fn reconcile_foreground_inner(
     work: &mut work::Work,
     target: &str,
     receipt: Receipt,
+    preexisting: &[String],
 ) -> Result<Evidence, ControlError> {
     use crate::desktop::{FocusMatch, win32_plan};
 
@@ -103,7 +105,7 @@ async fn reconcile_foreground_inner(
             .wait(work.desktop.list_windows())
             .await?
             .ok_or_else(|| DesktopError::Unavailable("Window enumeration unavailable".into()))?;
-        let candidates = win32_plan::pick_launch_window(&windows, target)?;
+        let candidates = win32_plan::pick_launch_window_excluding(&windows, target, preexisting)?;
         let frame = work.capture_raw(work.capture_request.clone(), None).await?;
         // Let the owner process physical takeover before verifying or activating.
         work.wait(async {

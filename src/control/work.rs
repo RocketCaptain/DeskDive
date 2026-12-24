@@ -300,7 +300,7 @@ impl Work {
             Update::SemanticAction { intent, target, .. } => {
                 match intent.to_ascii_lowercase().as_str() {
                     "open_url" => ResolvedStep::OpenUrl(target.clone()),
-                    "launch_app" => ResolvedStep::LaunchApp(target.clone()),
+                    "launch_app" | "launch_app_new" => ResolvedStep::LaunchApp(target.clone()),
                     "focus_window" => ResolvedStep::FocusWindow(target.clone()),
                     "clipboard_paste" if target.is_empty() => ResolvedStep::Key {
                         chord: self.desktop.paste_chord(),
@@ -701,25 +701,36 @@ impl Work {
                         };
                         (receipt, None)
                     }
-                    name @ ("open_url" | "launch_app") => {
-                        self.wait(native::launch(name, &target)).await?;
+                    name @ ("open_url" | "launch_app" | "launch_app_new") => {
+                        let win32 = cfg!(windows)
+                            || self.desktop.capabilities().intervention.is_some_and(|cap| {
+                                cap.source == InterventionSource::Win32LowLevelHook
+                            });
+                        let preexisting = if name == "launch_app_new" {
+                            if !win32 {
+                                return Ok(ResultMsg::Failed("New-window launch verification is supported only on Windows".into()));
+                            }
+                            self.wait(self.desktop.list_windows()).await?
+                                .ok_or_else(|| DesktopError::Unavailable("Window enumeration unavailable".into()))?
+                                .into_iter().map(|window| window.id).collect::<Vec<_>>()
+                        } else {
+                            Vec::new()
+                        };
+                        let native_name = if name == "launch_app_new" { "launch_app" } else { name };
+                        self.wait(native::launch(native_name, &target)).await?;
                         let receipt = Receipt {
                             observation_id: id,
                             started_at,
                             completed_at: Instant::now(),
                         };
-                        let win32 = cfg!(windows)
-                            || self.desktop.capabilities().intervention.is_some_and(|cap| {
-                                cap.source == InterventionSource::Win32LowLevelHook
-                            });
-                        if name == "launch_app" && win32 {
-                            let result = native::reconcile_foreground(self, &target, receipt).await;
+                        if native_name == "launch_app" && win32 {
+                            let result = native::reconcile_foreground(self, &target, receipt, &preexisting).await;
                             return Ok(match result {
                                 Ok(evidence) => ResultMsg::Verified(evidence),
                                 Err(error) => ResultMsg::AppliedUnverified {
                                     receipt,
                                     reason: format!(
-                                        "Launch dispatched. Foreground unverified: {error}"
+                                        "{} dispatched. Foreground unverified: {error}", if name == "launch_app_new" { "New-window launch" } else { "Launch" }
                                     ),
                                 },
                             });
