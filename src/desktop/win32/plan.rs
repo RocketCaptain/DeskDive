@@ -394,6 +394,16 @@ pub fn pick_launch_window<'a>(
     Ok(FocusMatch::from_candidates(matches))
 }
 
+/// Accept actual foreground only if its exact HWND belongs to the already
+/// process-filtered launch candidates. Ambiguity is never used to pick a window.
+pub fn launch_matches_foreground(candidates: &FocusMatch<'_>, id: &str) -> bool {
+    match candidates {
+        FocusMatch::None => false,
+        FocusMatch::Unique(window) => window.id.eq_ignore_ascii_case(id),
+        FocusMatch::Ambiguous(windows) => windows.iter().any(|window| window.id.eq_ignore_ascii_case(id)),
+    }
+}
+
 #[derive(Debug, serde::Deserialize)]
 pub struct StartApp {
     #[serde(rename = "Name")]

@@ -55,8 +55,8 @@ pub(super) fn verify_focused_window_id(observation: &Observation, expected_id: &
     }
 }
 
-/// ShellExecute can start a process or hand off to an existing one. Pin the
-/// first unique process match and never switch windows or repeat the launch.
+/// ShellExecute can start a process or hand off to an existing one. Prefer
+/// the verified foreground, with at most one unique-window activation attempt.
 pub(super) async fn reconcile_foreground(
     work: &mut work::Work,
     target: &str,
@@ -94,32 +94,29 @@ async fn reconcile_foreground_inner(
         tokio::time::sleep(Duration::from_millis(100)).await;
         Ok::<_, DesktopError>(())
     };
-    let id = loop {
+    // Give ShellExecute a chance to present the new window itself. The first
+    // matching process might be an older instance while the new one starts.
+    let activation_after = receipt.completed_at + Duration::from_millis(1200);
+    let mut pinned: Option<String> = None;
+    loop {
         let windows = work
             .wait(work.desktop.list_windows())
             .await?
             .ok_or_else(|| DesktopError::Unavailable("Window enumeration unavailable".into()))?;
-        match win32_plan::pick_launch_window(&windows, target)? {
-            FocusMatch::Unique(window) => break window.id.clone(),
-            FocusMatch::Ambiguous(_) => {
-                return Err(DesktopError::Backend("Ambiguous launch window".into()).into());
-            }
-            FocusMatch::None => work.wait(poll()).await?,
-        }
-    };
-
-    let mut activated = false;
-    loop {
+        let candidates = win32_plan::pick_launch_window(&windows, target)?;
         let frame = work.capture_raw(work.capture_request.clone(), None).await?;
-        // Let the owner process takeover queued during capture or HUD restore
-        // before we request activation or publish a foreground claim.
+        // Let the owner process physical takeover before verifying or activating.
         work.wait(async {
             tokio::task::yield_now().await;
             Ok::<_, DesktopError>(())
         })
         .await?;
-        let verdict = verify_focused_window_id(&frame, &id);
-        if matches!(verdict, Verdict::Confirmed { .. }) {
+        let active_id = frame.active_window.as_ref().map(|window| window.id.as_str());
+        if let Some(id) = active_id
+            && pinned.as_ref().is_none_or(|expected| expected.eq_ignore_ascii_case(id))
+            && win32_plan::launch_matches_foreground(&candidates, id)
+        {
+            let verdict = verify_focused_window_id(&frame, id);
             let observation_id = frame.observation_id;
             work.last = Some(frame);
             return Ok(Evidence {
@@ -128,16 +125,22 @@ async fn reconcile_foreground_inner(
                 elapsed: receipt.started_at.elapsed(),
             });
         }
-        if activated {
-            work.wait(poll()).await?;
-        } else {
-            if !work.wait(work.desktop.focus_window_by_id(&id)).await? {
-                return Err(
-                    DesktopError::Unavailable("Window activation unavailable".into()).into(),
-                );
+        // A unique process may be activated once after the grace period. Never
+        // choose among ambiguous windows and never retry activation or launch.
+        if pinned.is_none() && Instant::now() >= activation_after
+            && let FocusMatch::Unique(window) = candidates
+        {
+            let id = window.id.clone();
+            pinned = Some(id.clone());
+            match work.wait(work.desktop.focus_window_by_id(&id)).await {
+                Ok(_) | Err(ControlError::Desktop(DesktopError::Backend(_))) => {
+                    // Windows may refuse focus while ShellExecute is still
+                    // settling. Only a subsequent fresh, matching frame wins.
+                }
+                Err(error) => return Err(error),
             }
-            activated = true;
         }
+        work.wait(poll()).await?;
     }
 }
 
