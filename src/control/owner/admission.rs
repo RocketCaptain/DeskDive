@@ -147,8 +147,9 @@ impl SafetyAdmission {
                 update: update.clone(),
                 frame,
             };
+            let request = work.risk_request.clone();
             match work
-                .decide(|decider, ctx| decider.risk_escalation_with_focus(ctx, input, editable))
+                .decide(|decider, ctx| decider.risk_escalation_with_request(ctx, input, editable, request))
                 .await
             {
                 Ok(RiskEscalation::Allow) => return Ok(AdmissionDecision::Allow),

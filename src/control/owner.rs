@@ -1101,6 +1101,7 @@ impl Owner {
             verify: self.models.verify.clone(),
             motor: self.models.motor.clone(),
             decider: self.models.decider.clone(),
+            risk_request: None,
             decider_calls_saved: 0,
             continuous: self.models.capabilities.continuous_motor,
             marker: None,
@@ -1418,6 +1419,22 @@ impl Owner {
                 || self.client_observation.is_some(),
         };
         let mut work = self.work_for(&reply);
+        // A caller-submitted proposal or stale turn cannot inherit an owner's words.
+        // Keep only the current accepted command; the planner never populates this field.
+        if reply.caller.is_none()
+            && reply.origin == self.proposal_origin()
+            && self.turn.is_some()
+            && self.command_origin.is_some_and(CommandOrigin::can_remember)
+            && let Some(text) = &self.hud_command
+        {
+            let exact_local_launch = self.instant_turn
+                && matches!(&update, Update::SemanticAction { intent, .. } if intent == "launch_app")
+                && instant::parse(text).as_ref() == Some(&update);
+            work.risk_request = Some(crate::models::decider::RiskRequest {
+                text: text.clone(),
+                exact_local_launch,
+            });
+        }
         let outstanding = self.progress.awaiting_capture();
         self.job = Some(Box::pin(async move {
             let mut result = admission.decide(&update, &mut work).await;

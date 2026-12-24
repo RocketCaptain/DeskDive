@@ -26,6 +26,7 @@ pub(super) struct Work {
     pub verify: Arc<dyn Verify>,
     pub motor: Arc<dyn Motor>,
     pub decider: Arc<dyn Decider>,
+    pub risk_request: Option<crate::models::decider::RiskRequest>,
     pub decider_calls_saved: u64,
     pub continuous: bool,
     pub marker: Option<OverlayShape>,

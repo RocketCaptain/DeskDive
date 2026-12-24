@@ -93,9 +93,19 @@ impl Decider for CompositeDecider {
 
     fn risk_escalation_with_focus(
         &self,
+        ctx: Ctx,
+        input: RiskInput,
+        editable: Option<bool>,
+    ) -> Decision<RiskEscalation> {
+        self.risk_escalation_with_request(ctx, input, editable, None)
+    }
+
+    fn risk_escalation_with_request(
+        &self,
         mut ctx: Ctx,
         input: RiskInput,
         editable: Option<bool>,
+        request: Option<RiskRequest>,
     ) -> Decision<RiskEscalation> {
         let local = self.local.risk_escalation(ctx.clone(), input.clone());
         let remote = self.remote.clone();
@@ -116,6 +126,9 @@ impl Decider for CompositeDecider {
                             && !text.is_empty()
                             && !text.chars().any(char::is_control)
                     }
+                    Update::SemanticAction { intent, .. } if intent == "launch_app" => {
+                        request.as_ref().is_some_and(|r| r.exact_local_launch)
+                    }
                     _ => false,
                 };
                 if routine {
@@ -125,7 +138,7 @@ impl Decider for CompositeDecider {
                     .deadline
                     .min(tokio::time::Instant::now() + risk_budget);
             }
-            let decision = remote.risk_escalation(ctx.clone(), input);
+            let decision = remote.risk_escalation_with_request(ctx.clone(), input, editable, request);
             match cancellable(&ctx, decision).await {
                 Err(ModelError::Cancelled) if ctx.cancellation_token.is_cancelled() => {
                     Err(ModelError::Cancelled)
