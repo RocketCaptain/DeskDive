@@ -1062,9 +1062,9 @@ async fn owner_supplies_current_request_but_external_submit_has_no_owner_context
                 capabilities: io.capabilities,
             },
         ).await.unwrap();
-        let update = Update::Ready(Action::Text("scratch note".into()));
+        let update = Update::Ready(Action::Key { chord: vec!["Tab".into()] });
         if owner_command {
-            control.command("Write a scratch note".into()).await.unwrap();
+            control.command("Move focus to the next field".into()).await.unwrap();
             tokio::time::timeout(Duration::from_secs(2), async {
                 while io.brain_inputs.lock().unwrap().len() < 2 { tokio::task::yield_now().await; }
             }).await.unwrap();
@@ -1089,8 +1089,8 @@ async fn owner_supplies_current_request_but_external_submit_has_no_owner_context
     let reqs = requests.await.unwrap();
     let owner = reqs[0].body["messages"][0]["content"][0]["text"].as_str().unwrap();
     let external = reqs[1].body["messages"][0]["content"][0]["text"].as_str().unwrap();
-    assert!(owner.contains("Write a scratch note"));
+    assert!(owner.contains("Move focus to the next field"));
     assert!(owner.contains("owner_request"));
     assert!(!external.contains("owner_request"));
-    assert!(!external.contains("Write a scratch note"));
+    assert!(!external.contains("Move focus to the next field"));
 }
