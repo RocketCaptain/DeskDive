@@ -98,7 +98,7 @@ Under `[ui]`:
 - `share_annotations`: `false` by default. On Windows, allows only the separate non-interactive passive annotation layer to be shared when display affinity exclusion is effective. Pill, Panel, Canvas, Confirm, review previews, and REC remain excluded.
 
 Under `[screenshots]`:
-- Still Export is off by default. Set `dir` to a local directory to let the Brain request `save_screenshot` in `"standard"` or `"step_confirm"`. Each save shows a local notice. In `"step_confirm"`, you must approve each save. At most one original pre-action or reviewed frame can be saved per turn. File paths and image bytes stay out of model feedback and memory.
+- Still Export is off by default. First create a dedicated, existing local directory (the app does not create it automatically), then set `dir` to that directory to let the Brain request `save_screenshot` in `"standard"` or `"step_confirm"`. Each save shows a local notice. In `"step_confirm"`, you must approve each save. At most one original pre-action or reviewed frame can be saved per turn. File paths and image bytes stay out of model feedback and memory.
 
 These preferences can be changed persistently in `deskdive ui` (`4 System`) or by editing `deskdive.toml`, and temporarily overridden per command via `--locale`, `--hud-style`, `--hud-anchor`, `--hud-scale`, and `--skin`. Changing `[control]` opt-ins or `[screenshots]` directories applies to new sessions or after restarting the daemon.
 
