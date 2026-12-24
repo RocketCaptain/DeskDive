@@ -5,6 +5,11 @@ pub(crate) mod hex;
 
 pub use eot::with_eot;
 
+/// Check the local Hex service without recording or transcribing audio.
+pub async fn probe_hex() -> Result<(), crate::diagnostics::ProbeFailure> {
+    hex::probe().await
+}
+
 use std::sync::Arc;
 
 use futures::{StreamExt, stream};
