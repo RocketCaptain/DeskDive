@@ -12,7 +12,7 @@ use windows_sys::Win32::{
     Foundation::{CloseHandle, HANDLE, HWND, LPARAM},
     Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute},
     UI::WindowsAndMessaging::{
-        EnumWindows, GetForegroundWindow, GetPropW, GetWindowTextLengthW, GetWindowTextW,
+        EnumChildWindows, EnumWindows, GetForegroundWindow, GetPropW, GetWindowTextLengthW, GetWindowTextW,
         GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, SW_RESTORE,
         SetForegroundWindow, ShowWindowAsync,
     },
@@ -46,7 +46,7 @@ fn is_window_cloaked(hwnd: HWND) -> bool {
     hr == 0 && cloaked != 0
 }
 
-fn window_process_name(hwnd: HWND) -> Option<String> {
+fn direct_window_process_name(hwnd: HWND) -> Option<String> {
     let mut pid: u32 = 0;
     unsafe {
         GetWindowThreadProcessId(hwnd, &mut pid);
@@ -69,6 +69,31 @@ fn window_process_name(hwnd: HWND) -> Option<String> {
     }
     let full_path = String::from_utf16_lossy(&buffer[..len as usize]);
     executable_basename(&full_path)
+}
+
+/// A packaged app may be hosted inside ApplicationFrameHost. Identify it by
+/// the unique real CoreWindow child process, never by the shared host or title.
+fn window_process_name(hwnd: HWND) -> Option<String> {
+    let owner = direct_window_process_name(hwnd)?;
+    if !owner.eq_ignore_ascii_case("ApplicationFrameHost.exe") {
+        return Some(owner);
+    }
+    unsafe extern "system" fn collect(child: HWND, data: LPARAM) -> i32 {
+        if window_class(child).as_deref() == Some("Windows.UI.Core.CoreWindow") {
+            if let Some(process) = direct_window_process_name(child) {
+                let names = unsafe { &mut *(data as *mut Vec<String>) };
+                if !process.eq_ignore_ascii_case("ApplicationFrameHost.exe")
+                    && !names.iter().any(|name| name.eq_ignore_ascii_case(&process))
+                {
+                    names.push(process);
+                }
+            }
+        }
+        1
+    }
+    let mut names = Vec::<String>::new();
+    unsafe { EnumChildWindows(hwnd, Some(collect), std::ptr::from_mut(&mut names) as LPARAM) };
+    if names.len() == 1 { names.pop() } else { Some(owner) }
 }
 
 fn enumerate_visible_windows() -> Result<Vec<FocusCandidate>, DesktopError> {

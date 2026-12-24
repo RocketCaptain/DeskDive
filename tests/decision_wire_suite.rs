@@ -926,6 +926,30 @@ async fn standard_text_admission_skips_a_stalled_check_only_with_fresh_editable_
 }
 
 #[tokio::test]
+async fn configured_llm_risk_budget_accepts_delayed_advice_and_defaults_fail_closed() {
+    for (config, expected) in [("", RiskEscalation::Review), ("[control]\nrisk_advice_timeout_ms=1200", RiskEscalation::Allow)] {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let d = routes(&url, "kind='openai-compat'\nmodel='test-model'", config, None).unwrap().decider;
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let req = fixture::request(&mut socket).await;
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            let body = json!({"choices":[{"message":{"content":"{\"verdict\":\"allow\"}"}}]}).to_string();
+            let reply = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body);
+            let _ = socket.write_all(reply.as_bytes()).await;
+            req
+        });
+        assert_eq!(d.risk_escalation(ctx(), click("Downloads")).await.unwrap(), expected);
+        let request = server.await.unwrap();
+        assert_eq!(request.body["model"], "test-model");
+    }
+    for invalid in [0, 99, 2001] {
+        assert!(AppConfig::from_toml_str(&format!("version=1\n[control]\nrisk_advice_timeout_ms={invalid}")).is_err());
+    }
+}
+
+#[tokio::test]
 async fn stalled_secondary_check_returns_review_and_stalled_condition_is_uncertain() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());

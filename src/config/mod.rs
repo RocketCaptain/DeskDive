@@ -347,6 +347,8 @@ pub struct ControlSettings {
     pub min_speech_ms: u64,
     pub max_session_micro_usd: Option<u64>,
     pub model_timeout_secs: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub risk_advice_timeout_ms: Option<u64>,
     pub monitor_id: Option<String>,
     pub verify_roi: Option<Rect>,
     pub action_block_enabled: bool,
@@ -373,6 +375,7 @@ impl Default for ControlSettings {
             min_speech_ms: 100,
             max_session_micro_usd: None,
             model_timeout_secs: None,
+            risk_advice_timeout_ms: None,
             monitor_id: None,
             verify_roi: None,
             action_block_enabled: false,
@@ -870,6 +873,9 @@ impl AppConfig {
         }
         ControlValidation::model_timeout_secs(self.control.model_timeout_secs)
             .map_err(|_| invalid("model_timeout_secs must be positive"))?;
+        if self.control.risk_advice_timeout_ms.is_some_and(|ms| !(100..=2000).contains(&ms)) {
+            return Err(invalid("risk_advice_timeout_ms must be between 100 and 2000"));
+        }
         if self
             .control
             .verify_roi

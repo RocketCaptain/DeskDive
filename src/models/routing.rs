@@ -667,7 +667,7 @@ impl super::RoutePlan {
                     decider::bind(&adapter.profile, adapter.key(), adapter.billing.clone())?;
                 remote = Some((route, client.clone()));
                 if *local_first {
-                    Arc::new(decider::CompositeDecider::new(local, Some(client)))
+                    Arc::new(decider::CompositeDecider::new(local, Some(client)).with_risk_budget(app.control.risk_advice_timeout_ms))
                 } else {
                     client
                 }

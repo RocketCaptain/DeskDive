@@ -62,6 +62,27 @@ pub(super) async fn reconcile_foreground(
     target: &str,
     receipt: Receipt,
 ) -> Result<Evidence, ControlError> {
+    // Launch reconciliation has its own short deadline, not the parent turn's
+    // token. A timeout must not invalidate all subsequent fresh observations.
+    let parent = work.ctx.clone();
+    work.ctx.cancellation_token = parent.cancellation_token.child_token();
+    let result = reconcile_foreground_inner(work, target, receipt).await;
+    work.ctx = parent;
+    if result.is_err() && !work.ctx.cancellation_token.is_cancelled()
+        && Instant::now() < work.ctx.deadline
+    {
+        // A launch was already dispatched: never repeat it. Offer only a real,
+        // fresh capture on failure, leaving the launch outcome unverified.
+        let _ = work.capture(work.capture_request.clone()).await;
+    }
+    result
+}
+
+async fn reconcile_foreground_inner(
+    work: &mut work::Work,
+    target: &str,
+    receipt: Receipt,
+) -> Result<Evidence, ControlError> {
     use crate::desktop::{FocusMatch, win32_plan};
 
     work.last = None;

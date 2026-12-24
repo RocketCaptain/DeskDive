@@ -326,9 +326,24 @@ pub fn installed_browser(name: &str, roots: impl IntoIterator<Item = PathBuf>) -
         .find(|path| path.is_file())
 }
 
+/// Canonical built-in names are exact aliases, not fuzzy Start-menu prefixes.
+fn builtin_app(name: &str) -> Option<(&'static str, &'static str, &'static str)> {
+    match name.trim().to_ascii_lowercase().as_str() {
+        "calculator" | "windows calculator" | "calc" | "calc.exe" | "calculatorapp.exe" =>
+            Some(("calculator", "calc.exe", "CalculatorApp.exe")),
+        "paint" | "microsoft paint" | "mspaint" | "mspaint.exe" =>
+            Some(("paint", "mspaint.exe", "mspaint.exe")),
+        "notepad" | "windows notepad" | "notepad.exe" =>
+            Some(("notepad", "notepad.exe", "notepad.exe")),
+        _ => None,
+    }
+}
+
 fn executable_name(name: &str) -> Option<String> {
     if name.contains('\\') {
         None
+    } else if let Some((_, exe, _)) = builtin_app(name) {
+        Some(exe.to_owned())
     } else if let Some((exe, _)) = browser(name) {
         Some(exe.to_owned())
     } else if name.to_ascii_lowercase().ends_with(".exe") {
@@ -362,7 +377,7 @@ pub fn pick_launch_window<'a>(
 ) -> Result<FocusMatch<'a>, DesktopError> {
     let exe = match app_target(target)? {
         AppTarget::Executable(path) => executable_basename(path),
-        AppTarget::Name(name) => executable_name(name),
+        AppTarget::Name(name) => builtin_app(name).map(|(_, _, process)| process.to_owned()).or_else(|| executable_name(name)),
     };
     let Some(exe) = exe else {
         return Ok(FocusMatch::None);
@@ -406,6 +421,8 @@ pub fn resolve_start_app<'a>(
     if needle.is_empty() {
         return Ok(None);
     }
+    let builtin = builtin_app(&needle);
+    let canonical = builtin.map(|(name, _, _)| name).unwrap_or(needle.as_str());
     let wanted_browser = browser(&needle);
     let mut best = None;
     let mut rank = 0;
@@ -422,8 +439,10 @@ pub fn resolve_start_app<'a>(
         let name = app.name.to_lowercase();
         // "Copilot" can be both one variant's exact label and a family name.
         // Keep all its distinct IDs in contention for the bare request.
-        let score = if name == needle && needle != "copilot" {
+        let score = if name == canonical && needle != "copilot" {
             2
+        } else if builtin.is_some() {
+            continue;
         } else if let Some(expected) = wanted_browser {
             // For example, neither Chrome Remote Desktop nor Copilot in Edge
             // is the browser itself.

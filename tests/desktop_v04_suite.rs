@@ -368,6 +368,24 @@ fn launch_candidates_preserve_hwnds_and_require_matching_processes() {
 }
 
 #[test]
+fn builtin_windows_app_aliases_are_exact_and_verify_real_processes() {
+    use win32_plan::{pick_launch_window, resolve_start_app};
+    let windows = [
+        win32_window("0x10", "Calculator", "ApplicationFrameHost.exe"),
+        win32_window("0x11", "Calculator", "Notepad.exe"),
+        win32_window("0x12", "Calculator", "CalculatorApp.exe"),
+        win32_window("0x13", "Untitled - Paint", "mspaint.exe"),
+    ];
+    assert_eq!(pick_launch_window(&windows[..2], "Windows Calculator").unwrap(), FocusMatch::None);
+    assert_eq!(pick_launch_window(&windows, "Calculator").unwrap(), FocusMatch::Unique(&windows[2]));
+    assert_eq!(pick_launch_window(&windows, "Microsoft Paint").unwrap(), FocusMatch::Unique(&windows[3]));
+    let apps = [entry("Paint 3D", "paint3d!App"), entry("Paint", "paint!App"), entry("Calculator", "calculator!App")];
+    assert_eq!(resolve_start_app("Microsoft Paint", &apps).unwrap(), Some("paint!App"));
+    assert_eq!(resolve_start_app("Paint", &apps[..1]).unwrap(), None);
+    assert_eq!(resolve_start_app("Windows Calculator", &apps).unwrap(), Some("calculator!App"));
+}
+
+#[test]
 fn cold_browser_launch_ignores_titles_and_shared_classes_until_the_process_appears() {
     use win32_plan::pick_launch_window;
 

@@ -7,11 +7,17 @@ use std::time::Duration;
 pub struct CompositeDecider {
     local: LocalDecider,
     remote: Option<Arc<dyn Decider>>,
+    risk_budget: Duration,
 }
 
 impl CompositeDecider {
     pub fn new(local: LocalDecider, remote: Option<Arc<dyn Decider>>) -> Self {
-        Self { local, remote }
+        Self { local, remote, risk_budget: Duration::from_millis(250) }
+    }
+
+    pub fn with_risk_budget(mut self, timeout_ms: Option<u64>) -> Self {
+        self.risk_budget = Duration::from_millis(timeout_ms.unwrap_or(250).clamp(100, 2000));
+        self
     }
 }
 
@@ -93,6 +99,7 @@ impl Decider for CompositeDecider {
     ) -> Decision<RiskEscalation> {
         let local = self.local.risk_escalation(ctx.clone(), input.clone());
         let remote = self.remote.clone();
+        let risk_budget = self.risk_budget;
         Box::pin(async move {
             let verdict = local.await?;
             let Some(remote) = remote else {
@@ -116,7 +123,7 @@ impl Decider for CompositeDecider {
                 }
                 ctx.deadline = ctx
                     .deadline
-                    .min(tokio::time::Instant::now() + Duration::from_millis(250));
+                    .min(tokio::time::Instant::now() + risk_budget);
             }
             let decision = remote.risk_escalation(ctx.clone(), input);
             match cancellable(&ctx, decision).await {
