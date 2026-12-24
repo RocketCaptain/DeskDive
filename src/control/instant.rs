@@ -17,7 +17,14 @@ pub(super) fn parse(text: &str) -> Option<Update> {
         return None;
     }
     if lower.starts_with("open ") {
-        return open_url(text["open ".len()..].trim());
+        let target = text["open ".len()..].trim();
+        if let Some(update) = open_url(target) {
+            return Some(update);
+        }
+        #[cfg(windows)]
+        return open_known_windows_app(target);
+        #[cfg(not(windows))]
+        return None;
     }
 
     let phrase = lower.split_ascii_whitespace().collect::<Vec<_>>().join(" ");
@@ -55,6 +62,35 @@ pub(super) fn parse_browser(text: &str, active_window: Option<&WindowInfo>) -> O
     };
     let chord = keys.iter().map(|key| (*key).to_owned()).collect();
     Some(Update::Ready(Action::Key { chord }))
+}
+
+// Keep single, explicitly named everyday launches on the existing local
+// command path. Compound or ambiguous requests still go to the brain.
+// The resulting update passes through the same authority and verification gate.
+#[cfg(any(windows, test))]
+fn open_known_windows_app(target: &str) -> Option<Update> {
+    let phrase = target
+        .trim_end_matches(['.', '!', '?'])
+        .split_ascii_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_ascii_lowercase();
+    let app = match phrase.as_str() {
+        "calculator" | "windows calculator" | "the calculator" => "Calculator",
+        "paint" | "microsoft paint" => "Paint",
+        "notepad" | "windows notepad" => "Notepad",
+        "chrome" | "google chrome" => "Chrome",
+        "edge" | "microsoft edge" => "Edge",
+        "firefox" | "mozilla firefox" => "Firefox",
+        "brave" | "brave browser" => "Brave",
+        "vivaldi" => "Vivaldi",
+        _ => return None,
+    };
+    Some(Update::SemanticAction {
+        intent: "launch_app".into(),
+        target: app.into(),
+        expected_effect: format!("Open {app}"),
+    })
 }
 
 fn open_url(target: &str) -> Option<Update> {
@@ -286,6 +322,36 @@ mod tests {
             parse_browser("NEXT TAB!", Some(&window("", "Inbox — Microsoft Edge"))),
             next
         );
+    }
+
+    #[test]
+    fn known_windows_app_commands_are_literal_and_bounded() {
+        for (phrase, app) in [
+            ("Microsoft Paint", "Paint"),
+            ("the calculator", "Calculator"),
+            ("GOOGLE CHROME!", "Chrome"),
+            ("Windows Notepad", "Notepad"),
+        ] {
+            let expected = Some(Update::SemanticAction {
+                intent: "launch_app".into(),
+                target: app.into(),
+                expected_effect: format!("Open {app}"),
+            });
+            assert_eq!(open_known_windows_app(phrase), expected);
+            #[cfg(windows)]
+            assert_eq!(parse(&format!("Open {phrase}")), expected);
+        }
+        for target in [
+            "paint and draw a circle", "chrome remote desktop", "notepad file.txt",
+            "calculator then close it", "terminal", "powershell", "paint.exe /arg",
+            "https://example.com", "paint;notepad", "unknown", "chrome please",
+        ] {
+            assert_eq!(open_known_windows_app(target), None, "{target}");
+            #[cfg(windows)]
+            if !target.starts_with("https://") {
+                assert_eq!(parse(&format!("open {target}")), None);
+            }
+        }
     }
 
     #[test]

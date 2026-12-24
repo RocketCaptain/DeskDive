@@ -205,7 +205,7 @@ pub(in crate::models) fn declarations(motor: super::MotorMode) -> Vec<Value> {
         function("clear", &drawing("Clear the annotations."), json!({}), &[]),
         function(
             "semantic_action",
-            "Request a native action such as focus_window, launch_app, open_url or clipboard_paste. Use click or key to minimize or close a window.",
+            "Request a native action such as focus_window, launch_app, open_url or clipboard_paste. For an app launch use only the exact requested app name. If the launch is dispatched but unverified, do not repeat it or click a guessed app; report the uncertainty unless a fresh observation uniquely verifies the requested app. When launch is verified, do not launch it again. Use click or key to minimize or close a window.",
             json!({
                 "intent":string,
                 "target":{"type":"string","description":"Plain text such as a window title, application name, URL or paste content."},
