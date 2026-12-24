@@ -927,7 +927,7 @@ impl Console {
             }
             body.blank();
             for (k, label) in [
-                if paused {
+                if matches!(status.session.state, SessionState::Paused | SessionState::Terminated) {
                     ("r", K::BtnResume)
                 } else {
                     ("p", K::BtnPause)

@@ -429,6 +429,25 @@ fn live_pause_reasons_follow_the_current_session_only() {
 }
 
 #[test]
+fn stopped_session_offers_explicit_resume_without_auto_start() {
+    let (_dir, _path, mut app) = fixture("");
+    connected(&mut app, uuid::Uuid::new_v4(), 1, Locale::En);
+    let mut data = app.status.clone().unwrap();
+    data.session.state = SessionState::Terminated;
+    app.receive(&StatusCurrent, Ok(Status(data.clone())));
+    let text = draw(&app, 79, 24);
+    assert!(text.contains("Stopped"), "{text}");
+    assert!(text.contains("[r] Resume"), "{text}");
+    assert!(!text.contains("[p] Pause"), "{text}");
+    assert_eq!(app.handle(Char('p')), Action::None);
+    assert_eq!(app.handle(Char('r')), Action::Request(IpcRequest::Resume));
+    data.session.state = SessionState::Listening;
+    app.receive(&StatusCurrent, Ok(Status(data)));
+    assert!(draw(&app, 79, 24).contains("[p] Pause"));
+    assert_eq!(app.handle(Char('r')), Action::None);
+}
+
+#[test]
 fn still_notices_are_passive_localized_and_end_with_the_snapshot() {
     use MsgKey::*;
     use deskdive::control::StillExportNotice as Notice;
