@@ -1,7 +1,7 @@
 use std::io::{self, BufRead, IsTerminal, Write};
 
 use deskdive::{
-    control::{CommandOutcome, ControlError, ControlHandle, SessionEvent, SessionState},
+    control::{CommandOrigin, CommandOutcome, ControlError, ControlHandle, SessionEvent, SessionState},
     daemon::IpcRequest,
     host::{Host, IpcHost},
     i18n::{I18nCatalog, Locale, MsgKey::*},
@@ -46,6 +46,68 @@ fn incomplete_turn(state: SessionState, pending: bool, interactive: bool) -> boo
     pending && !interactive && matches!(state, SessionState::Paused | SessionState::Terminated)
 }
 
+// The controller already reports terminal outcomes for IPC. Piped standalone
+// commands must use the same receipt, not infer success from Ready/Listening.
+fn terminal_result(outcome: CommandOutcome) -> Result<(), Error> {
+    match outcome {
+        CommandOutcome::Completed => Ok(()),
+        CommandOutcome::Planned => {
+            eprintln!("Planned (no input applied)");
+            Ok(())
+        }
+        CommandOutcome::AppliedUnverified => Err("Command applied without verification".into()),
+        CommandOutcome::Failed => Err("Command failed".into()),
+        CommandOutcome::Cancelled | CommandOutcome::Stopped => Err("Command cancelled or stopped".into()),
+    }
+}
+
+async fn piped_command(
+    control: &ControlHandle,
+    text: String,
+    locale: Locale,
+    events: &mut tokio::sync::broadcast::Receiver<SessionEvent>,
+) -> Result<(), Error> {
+    let command = control.command_with_origin(CommandOrigin::Cli, text);
+    tokio::pin!(command);
+    let mut writing = false;
+    let result: Result<(), Error> = loop {
+        tokio::select! {
+            biased;
+            event = events.recv() => match event? {
+                SessionEvent::State(state) => {
+                    if writing {
+                        println!();
+                        writing = false;
+                    }
+                    if state == SessionState::Paused {
+                        let status = control.status().await?;
+                        if status.state == state {
+                            show(state, status.pause_cause, locale);
+                        }
+                    } else {
+                        show(state, None, locale);
+                    }
+                    if matches!(state, SessionState::Paused | SessionState::Terminated) {
+                        break Err("Command paused or stopped before completion.".into());
+                    }
+                }
+                SessionEvent::Text(delta) => {
+                    let mut stdout = io::stdout().lock();
+                    stdout.write_all(delta.as_bytes())?;
+                    stdout.flush()?;
+                    writing = true;
+                }
+                SessionEvent::Error(reason) => break Err(reason.into()),
+            },
+            outcome = &mut command => break terminal_result(outcome?),
+        }
+    };
+    if writing {
+        println!();
+    }
+    result
+}
+
 pub async fn run(
     control: &ControlHandle,
     prompt: Option<String>,
@@ -65,11 +127,15 @@ pub async fn run(
         return Ok(());
     }
     if let Some(text) = prompt {
-        control.command(text).await?;
-        pending = matches!(
-            control.status().await?.state,
-            SessionState::Running | SessionState::Reviewing
-        );
+        if interactive {
+            control.command(text).await?;
+            pending = matches!(
+                control.status().await?.state,
+                SessionState::Running | SessionState::Reviewing
+            );
+        } else {
+            piped_command(control, text, locale, &mut events).await?;
+        }
     }
     // Drain a command already accepted from stdin or --prompt. Continuous
     // voice input alone must never keep a closed terminal session running.
@@ -137,6 +203,10 @@ pub async fn run(
                 }
                 let reconnect = text == "/reconnect";
                 let resume = text == "/resume";
+                if !interactive && !reconnect && !resume {
+                    piped_command(control, line, locale, &mut events).await?;
+                    continue;
+                }
                 let result = if reconnect {
                     control.reconnect_monitor().await
                 } else if resume {
@@ -238,6 +308,16 @@ pub async fn attached(host: &IpcHost, prompt: Option<String>) -> Result<(), Erro
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn piped_terminal_outcome_reports_failures_and_unverified_actions() {
+        assert!(terminal_result(CommandOutcome::Completed).is_ok());
+        assert!(terminal_result(CommandOutcome::Planned).is_ok());
+        for outcome in [CommandOutcome::Failed, CommandOutcome::AppliedUnverified,
+            CommandOutcome::Cancelled, CommandOutcome::Stopped] {
+            assert!(terminal_result(outcome).is_err());
+        }
+    }
+
     #[test]
     fn piped_pending_turn_cannot_report_success_when_paused_or_stopped() {
         for state in [SessionState::Paused, SessionState::Terminated] {
